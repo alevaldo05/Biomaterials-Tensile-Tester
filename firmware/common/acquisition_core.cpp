@@ -10,6 +10,8 @@ AcquisitionCore::AcquisitionCore(CoreConfig config, AdcPort& adc, Platform& io)
   for (std::size_t i = 0; i < cfg_.channels.size(); i++) order_.push_back(i);
 }
 
+const char* encodingFor(int bits) { return bits <= 16 ? "int16" : bits <= 24 ? "int24" : "int32"; }
+
 std::string AcquisitionCore::settingsRef() const { return cfg_.bootId + "-s" + std::to_string(refNo_); }
 
 bool AcquisitionCore::send(const std::string& line) {
@@ -50,7 +52,7 @@ void AcquisitionCore::sendSettings() {
   s.fullScale_mV = fullScale_mV_;
   s.dataRate_sps = dataRate_sps_;
   for (std::size_t i : order_) s.order.push_back(cfg_.channels[i].id);
-  s.filter = "none (single-shot conversions, one channel after another)";
+  s.filter = adc_.filter();
   io_.write(settingsLine(s));
 }
 
@@ -67,7 +69,7 @@ void AcquisitionCore::handle(const Request& r) {
     case RequestType::GetChannels: {
       std::vector<ChannelInfo> list;
       for (const ChannelConfig& c : cfg_.channels)
-        list.push_back({c.id, c.quantity, std::strchr(c.input, '-') ? "differential" : "single-ended", c.input, c.label ? c.label : ""});
+        list.push_back({c.id, c.quantity, std::strchr(c.input, '-') ? "differential" : "single-ended", c.input, c.label ? c.label : "", encodingFor(adc_.bits())});
       io_.write(channelsLine(list));
       break;
     }
@@ -102,6 +104,7 @@ void AcquisitionCore::handle(const Request& r) {
     }
     case RequestType::StartStream:
       if (!adc_.present()) { io_.write(faultLine("adc_not_responding", std::string("no answer from the ") + adc_.model())); break; }
+      if (!adc_.prepare(fullScale_mV_, dataRate_sps_)) { io_.write(faultLine("adc_error", std::string("the ") + adc_.model() + " did not get ready")); break; }
       streaming_ = true;
       seq_ = 0;
       dropped_ = 0;
@@ -124,7 +127,7 @@ void AcquisitionCore::poll() {
   const ChannelConfig& ch = cfg_.channels[order_[next_]];
   next_ = (next_ + 1) % order_.size();
   uint64_t t = io_.micros64();   // the time the conversion was started
-  int16_t raw = 0;
+  int32_t raw = 0;
   if (!adc_.convert(ch.input, fullScale_mV_, dataRate_sps_, raw)) {
     stop();
     io_.write(faultLine("adc_error", std::string("the ") + adc_.model() + " did not complete a conversion on " + ch.input));
@@ -132,7 +135,9 @@ void AcquisitionCore::poll() {
     return;
   }
   std::vector<std::string> flags;
-  if (raw == 32767 || raw == -32768) flags.push_back("overrange");
+  // The largest and smallest counts the ADC can give mean the input is at or beyond its range.
+  const int32_t top = static_cast<int32_t>((1LL << (adc_.bits() - 1)) - 1), bottom = -top - 1;
+  if (raw >= top || raw <= bottom) flags.push_back("overrange");
   // The sequence number counts every conversion, sent or not, so the app sees where samples were lost.
   if (!send(sampleLine(cfg_.bootId, seq_++, t, ch.id, raw, settingsRef(), flags))) dropped_++;
   windowCount_++;

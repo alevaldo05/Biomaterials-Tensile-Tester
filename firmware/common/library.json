@@ -1,7 +1,7 @@
 {
   "name": "tensile-firmware-common",
   "version": "0.1.0",
-  "description": "Board-independent firmware code: protocol v1, acquisition loop, ADS1115 driver (plain C++, no Arduino calls).",
+  "description": "Board-independent firmware code: protocol v1, acquisition loop, ADS1115 and ADS1256 drivers (plain C++, no Arduino calls).",
   "frameworks": "*",
   "platforms": "*",
   "build": {

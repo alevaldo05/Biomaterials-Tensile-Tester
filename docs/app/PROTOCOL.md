@@ -9,7 +9,7 @@ The code that defines and checks it is `packages/protocol/src/messages.ts`. If t
 - Text, UTF-8. One JSON object per line, ending in `\n` (a `\r\n` ending is accepted).
 - Every message has `"v": 1` and a `"type"`.
 - A line may be at most 2048 characters. A longer line is dropped and counted.
-- Over USB serial the reference setting is 921600 baud (a native USB port ignores it). A sample line is about 110 characters, so 115200 baud (about 11,500 characters per second) is too slow for even 128 conversions per second. The app and the firmware's `board_config.h` must use the same rate.
+- Over USB serial the reference setting is 921600 baud (a native USB port ignores it). A sample line is about 110 characters (about 113 with the ADS1256's 24-bit counts), so 115200 baud (about 11,500 characters per second) is too slow for even 128 conversions per second. The app and the firmware's `board_config.h` must use the same rate.
 - Every line the app receives is checked at run time. A line that is not JSON, is the wrong version, or has a wrong or missing field is skipped and counted; it never becomes a reading.
 
 ## Messages from the device
@@ -17,7 +17,7 @@ The code that defines and checks it is `packages/protocol/src/messages.ts`. If t
 | `type` | Sent | Fields |
 |---|---|---|
 | `hello` | in answer to `identify` (a device may also send it when it starts) | `device_id`, `device_type` (free text such as `esp32`), `sw_version`, `boot_id` (new on every start), `time_unit` (`us` or `ms`) |
-| `channels` | in answer to `get_channels` | `channels`: list of `{ id, quantity (force, displacement, voltage), mode (single-ended, differential), input (for example AIN0), encoding (int16), label? }` |
+| `channels` | in answer to `get_channels` | `channels`: list of `{ id, quantity (force, displacement, voltage), mode (single-ended, differential), input (for example AIN0), encoding (int16, int24, or int32: the size of `raw`; the ADS1115 sends int16, the ADS1256 int24), label? }` |
 | `settings` | in answer to `get_settings` and `set_settings` | `confirmed`: `{ settings_ref, adc, bits, i2c_address?, full_scale_mv, data_rate_sps, channel_order, filter? }` |
 | `sample` | while streaming | `boot_id`, `seq`, `t`, `ch`, `raw`, `ref`, `q?` |
 | `status` | when the stream starts or stops, and now and then | `state` (idle, streaming), `achieved_sps?`, `dropped?` |
@@ -31,7 +31,7 @@ The code that defines and checks it is `packages/protocol/src/messages.ts`. If t
 {"v":1,"type":"sample","boot_id":"b7f3","seq":1042,"t":5250000,"ch":"force","raw":2183,"ref":"s1"}
 ```
 
-- **One sample is one conversion of one channel.** The ADS1115 converts its inputs one after another, so force and displacement are separate samples with their own times. They are never reported as measured at the same instant.
+- **One sample is one conversion of one channel.** The ADS1115 and the ADS1256 each convert their inputs one after another, so force and displacement are separate samples with their own times. They are never reported as measured at the same instant.
 - `seq` counts every sample sent since the stream started. A jump means samples were lost; the app records where and how many.
 - `t` is the device's own time of the conversion, in the unit given in `hello`. The app stores the computer's receipt time separately.
 - `raw` is the ADC result as an integer, **unscaled**. The device does not convert to volts, newtons, or millimetres.

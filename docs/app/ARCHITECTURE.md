@@ -75,7 +75,7 @@ Rules that hold everywhere:
 | USB serial (Web Serial) transport | Implemented and checked with a stand-in port only; **untested with real hardware** |
 | `packages/recording`: conversion chain, calibration compatibility, recorder (raw and converted values, both timestamps, gaps, faults), session to test record | Implemented |
 | `packages/machine-control`: "unsupported", transmits nothing | Implemented (as a stub, on purpose) |
-| ESP32 reference firmware (shared code in `firmware/common`, board folder `firmware/esp32-ads1115`) | Implemented; tested on a computer with a pretend ADS1115 only, never on a board ([SETUP](SETUP.md)) |
+| ESP32 reference firmware (shared code in `firmware/common`, board folders `firmware/esp32-ads1256` (24-bit, SPI; the planned choice) and `firmware/esp32-ads1115` (16-bit, I²C)) | Implemented; tested on a computer with a pretend ADS1256 and a pretend ADS1115 only, never on a board ([SETUP](SETUP.md)) |
 | Pico firmware, Raspberry Pi service | Planned; guides only |
 | Electron Windows app (`apps/desktop`: installer and portable program, journal in its own files, update notice) | Implemented; built and start-checked on GitHub's Windows runner, never installed on a lab computer ([WINDOWS-APP](WINDOWS-APP.md)) |
 | A network transport to a Raspberry Pi | Planned |

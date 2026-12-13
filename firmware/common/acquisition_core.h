@@ -23,9 +23,18 @@ class AdcPort {
   virtual bool supportsRange(long fullScale_mV) const = 0;
   virtual bool supportsRate(long dataRate_sps) const = 0;
   virtual bool present() = 0;
-  // One single conversion of one input. False when the ADC did not answer or did not finish in time.
-  virtual bool convert(const char* input, long fullScale_mV, long dataRate_sps, int16_t& raw) = 0;
+  // One single conversion of one input, as a signed count that fits in bits(). False when the ADC did not
+  // answer or did not finish in time.
+  virtual bool convert(const char* input, long fullScale_mV, long dataRate_sps, int32_t& raw) = 0;
+  // Called when the stream starts, before the first conversion, so set-up work such as a self-calibration
+  // is not counted in the time of the first sample. False when the ADC could not get ready.
+  virtual bool prepare(long fullScale_mV, long dataRate_sps) { (void)fullScale_mV; (void)dataRate_sps; return true; }
+  // How the ADC filters each conversion, sent in the settings message.
+  virtual const char* filter() const { return "none (single-shot conversions, one channel after another)"; }
 };
+
+// The protocol's encoding name for a count of this many bits: "int16", "int24", or "int32".
+const char* encodingFor(int bits);
 
 // The board around the loop: a clock and the line to the computer.
 class Platform {

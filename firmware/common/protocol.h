@@ -61,6 +61,7 @@ struct ChannelInfo {
   std::string mode;       // "single-ended" or "differential"
   std::string input;      // for example "AIN0" or "AIN0-AIN1"
   std::string label;
+  std::string encoding = "int16";   // "int16", "int24", or "int32": the size of the counts in samples
 };
 
 struct SettingsInfo {

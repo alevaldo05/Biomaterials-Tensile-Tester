@@ -246,7 +246,7 @@ void testDriver() {
   tt_test::Clock clock;
   tt_test::FakeAds1115Bus bus(clock);
   tt::Ads1115 adc(bus, 0x48);
-  int16_t raw = 0;
+  int32_t raw = 0;
 
   bus.volts = [](int input, double) { return input == 0 ? 0.3 : 0.0; };
   CHECK(adc.present());
@@ -266,7 +266,7 @@ void testDriver() {
   CHECK(adc.convert("AIN0", 4096, 128, raw));
   CHECK(raw == -32768);
 
-  int16_t before = 77;
+  int32_t before = 77;
   raw = before;
   CHECK(!adc.convert("AIN9", 4096, 128, raw));
   CHECK(!adc.convert("AIN0", 3000, 128, raw));
