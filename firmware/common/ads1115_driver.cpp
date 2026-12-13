@@ -58,7 +58,7 @@ bool Ads1115::present() {
   return readRegister(kConfigRegister, v);
 }
 
-bool Ads1115::convert(const char* input, long fullScale_mV, long dataRate_sps, int16_t& raw) {
+bool Ads1115::convert(const char* input, long fullScale_mV, long dataRate_sps, int32_t& raw) {
   uint16_t word;
   if (!ads1115ConfigWord(input, fullScale_mV, dataRate_sps, word)) return false;
   const uint8_t start[3] = {kConfigRegister, static_cast<uint8_t>(word >> 8), static_cast<uint8_t>(word & 0xFF)};

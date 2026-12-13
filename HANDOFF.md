@@ -18,7 +18,7 @@ The project is a tensile tester for biological materials such as skin, with thre
 | `apps/tester/` | The tester app (screens in `src/`, help words in `src/help-text.ts`) |
 | `apps/desktop/` | The Windows app (Electron); its own lockfile, outside the shared workspace |
 | `apps/api/` | The lab server back end and migrations |
-| `firmware/` | `common/` (shared C++) and `esp32-ads1115/` (board folder) |
+| `firmware/` | `common/` (shared C++) and the board folders `esp32-ads1256/` (24-bit, planned) and `esp32-ads1115/` |
 | `deploy/` | Container files |
 | `scripts/` | `check-site.js`, `shared-files.js`, `build-site.sh`, and others |
 | `.github/workflows/` | `app.yml` (checks) and `desktop.yml` (Windows app: check on merge, draft release on request), and `app-screens.yml` (pull-request screenshots of the app) |

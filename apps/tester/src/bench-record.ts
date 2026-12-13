@@ -18,10 +18,10 @@ export const SHEETS: Sheet[] = [
   {
     id: 'bench',
     title: 'First connection: bench record',
-    intro: 'The first time a board is connected to the app. The tester stays disconnected. Use a bench voltage source kept inside the ADS1115’s allowed input range, and read it with a reference meter. This records what happened; it does not say what is right.',
+    intro: 'The first time a board is connected to the app. The tester stays disconnected. Use a bench voltage source kept inside the ADC’s allowed input range, and read it with a reference meter. This records what happened; it does not say what is right.',
     header: [
       'Date, person',
-      'Board, ADS1115 module, firmware commit',
+      'Board, ADC module (ADS1256 or ADS1115), firmware commit',
       'Windows and app versions (`Help` / installer name)',
       'Bench source and meter used (names, not settings from the tester)',
       'Who reviewed the wiring before power-up, and when',

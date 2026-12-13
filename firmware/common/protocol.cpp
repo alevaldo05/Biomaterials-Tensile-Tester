@@ -268,7 +268,7 @@ std::string channelsLine(const std::vector<ChannelInfo>& channels) {
     const ChannelInfo& c = channels[i];
     if (i) out += ",";
     out += "{\"id\":" + jsonString(c.id) + ",\"quantity\":" + jsonString(c.quantity) + ",\"mode\":" + jsonString(c.mode) +
-           ",\"input\":" + jsonString(c.input) + ",\"encoding\":\"int16\"";
+           ",\"input\":" + jsonString(c.input) + ",\"encoding\":" + jsonString(c.encoding);
     if (!c.label.empty()) out += ",\"label\":" + jsonString(c.label);
     out += "}";
   }

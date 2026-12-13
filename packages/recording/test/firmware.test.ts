@@ -1,5 +1,5 @@
-/* The reference firmware's own code (firmware/common: protocol, acquisition loop, ADS1115 driver), built
-   for this computer with a pretend ADS1115, driven by the app's real connection, adapter, and recorder.
+/* The reference firmware's own code (firmware/common: protocol, acquisition loop, ADS1115 and ADS1256 drivers), built
+   for this computer with a pretend ADS1115 (or a pretend ADS1256 at the end), driven by the app's real connection, adapter, and recorder.
    This checks the two sides of the protocol against each other. It does not run on an ESP32 or touch hardware.
    Skipped when no C++ compiler is installed. */
 import { execFileSync, spawn } from 'node:child_process';
@@ -32,10 +32,12 @@ class HostFirmware implements Transport {
   private closed: (i: { unexpected: boolean; reason: string }) => void = () => undefined;
   private waiting: (() => void)[] = [];
   private text = '';
+  /** args: ['ads1256'] runs the host device with the pretend ADS1256 instead of the ADS1115. */
+  constructor(private readonly args: string[] = []) {}
   onData(l: (c: Uint8Array) => void) { this.data = l; }
   onClose(l: (i: { unexpected: boolean; reason: string }) => void) { this.closed = l; }
   async open() {
-    this.proc = spawn(path.join(out, 'host_device'));
+    this.proc = spawn(path.join(out, 'host_device'), this.args);
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (chunk: string) => {
       this.text += chunk;
@@ -71,8 +73,8 @@ function calibrationsFor(source: DeviceSource): CalibrationRecord[] {
 }
 
 let fw: HostFirmware, source: DeviceSource;
-async function connected() {
-  fw = new HostFirmware();
+async function connected(args: string[] = []) {
+  fw = new HostFirmware(args);
   source = new DeviceSource({ transport: fw, adapter: new NdjsonAdapter(), kind: 'real', requiredQuantities: ['force', 'displacement'] });
   await source.connect();
   return new Recorder({ source, profile, calibrations: calibrationsFor(source), appVersion: 'test' });
@@ -184,4 +186,50 @@ describe.skipIf(!hasCompiler)('reference firmware code against the app', () => {
     expect(text).toMatch(/0 failed/);
     expect(fs.existsSync(path.join(out + '-unit', 'test_native'))).toBe(true);
   }, 120_000);
+});
+
+describe.skipIf(!hasCompiler)('reference firmware code with the ADS1256 (24-bit) against the app', () => {
+  beforeAll(() => { execFileSync('bash', [script, out], { stdio: 'pipe', env: { ...process.env, HOST_ONLY: '1' } }); }, 120_000);
+  afterEach(async () => { await source?.disconnect(); });
+
+  it('reports a 24-bit ADC, and every line it sends is accepted by the app', async () => {
+    const recorder = await connected(['ads1256']);
+    expect(source.identity).toMatchObject({ deviceType: 'esp32-ads1256-host-test' });
+    expect(source.channels.map((c) => c.encoding)).toEqual(['int24', 'int24']);
+    expect(source.settings).toMatchObject({ adc: 'ads1256', bits: 24, fullScale_mV: 5000, dataRate_sps: 500 });
+    expect(source.settings!.i2cAddress).toBeUndefined();
+    expect(recorder.state()).toBe('ready');
+    await source.startStream();
+    await fw.control('#step 400');
+    await source.stopStream();
+    expect(fw.lines.length).toBeGreaterThan(400);
+    for (const l of fw.lines) expect(parseDeviceMessage(l)).toMatchObject({ ok: true });
+    expect(source.rejectedLines).toBe(0);
+  });
+
+  it('records 24-bit counts that convert back to the input voltage', async () => {
+    const recorder = await connected(['ads1256']);
+    await source.startStream();
+    const session = recorder.start();
+    await fw.control('#step 400');
+    recorder.stop();
+    const f = session.columns.force!;
+    expect(f.raw.length).toBe(200);
+    expect(session.missingSamples).toBe(0);
+    const settings = source.settings!;
+    expect(Math.max(...f.raw.map(Math.abs))).toBeGreaterThan(32767);   /* larger than any 16-bit count */
+    for (let i = 0; i < f.raw.length; i += 13) {
+      /* one count is 5 V / 2^23, about 0.6 microvolts, so the match is far closer than with the ADS1115 */
+      expect(countsToVolts(f.raw[i]!, settings)).toBeCloseTo(0.2 + 0.1 * f.deviceTime_s[i]!, 5);
+      expect(f.value[i]).toBeCloseTo(100 * (0.2 + 0.1 * f.deviceTime_s[i]!), 3);
+    }
+  });
+
+  it('refuses ranges and rates the ADS1256 cannot do', async () => {
+    await connected(['ads1256']);
+    await expect(source.changeSettings({ fullScale_mV: 4096 })).rejects.toMatchObject({ code: 'request-refused' });
+    await expect(source.changeSettings({ dataRate_sps: 128 })).rejects.toMatchObject({ code: 'request-refused' });
+    const s2 = await source.changeSettings({ fullScale_mV: 2500, dataRate_sps: 1000 });
+    expect(s2).toMatchObject({ fullScale_mV: 2500, dataRate_sps: 1000 });
+  });
 });

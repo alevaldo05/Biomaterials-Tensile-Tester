@@ -37,7 +37,7 @@ class Ads1115 : public AdcPort {
   bool supportsRange(long fullScale_mV) const override;
   bool supportsRate(long dataRate_sps) const override;
   bool present() override;
-  bool convert(const char* input, long fullScale_mV, long dataRate_sps, int16_t& raw) override;
+  bool convert(const char* input, long fullScale_mV, long dataRate_sps, int32_t& raw) override;
 
  private:
   bool readRegister(uint8_t reg, uint16_t& value);

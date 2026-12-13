@@ -12,6 +12,7 @@
 
 #include "../../acquisition_core.h"
 #include "../../ads1115_driver.h"
+#include "../../ads1256_driver.h"
 
 namespace tt_test {
 
@@ -74,6 +75,82 @@ class FakeAds1115Bus : public tt::I2cBus {
   uint64_t readyAt_ = 0;
 };
 
+// A pretend ADS1256 on a pretend SPI bus, following the datasheet's command set: RESET, WREG, RREG, SYNC, WAKEUP,
+// RDATA. A WAKEUP starts one conversion of the selected inputs; DRDY (dataReady) turns true when it has settled.
+// Writing ADCON or DRATE with ACAL set runs a self-calibration first. Time is simulated, and the input voltages
+// are made up; they say nothing about any real equipment.
+class FakeAds1256Bus : public tt::SpiBus {
+ public:
+  explicit FakeAds1256Bus(Clock& clock, double vref = 2.5) : clock_(clock), vref_(vref) { reset(); }
+
+  // Volts at each input against AINCOM, as a function of time in seconds. Index 0..7 = AIN0..AIN7.
+  std::function<double(int input, double t_s)> volts = [](int input, double t_s) { return input == 0 ? 0.2 + 0.1 * t_s : input == 1 ? 0.05 * t_s : 0.0; };
+  bool absent = false;   // nothing answers: MISO reads 0xFF and DRDY never goes low
+  bool stuck = false;    // a conversion never finishes
+  int conversions = 0;
+  int selfCals = 0;
+  int resets = 0;
+  uint8_t reg[4] = {};
+
+  void select(bool on) override { selected_ = on; frame_.clear(); out_.clear(); }
+  uint8_t transfer(uint8_t in) override {
+    if (absent || !selected_) return 0xFF;
+    if (!out_.empty()) { uint8_t b = out_.front(); out_.erase(out_.begin()); return b; }
+    frame_.push_back(in);
+    const uint8_t cmd = frame_[0];
+    if (frame_.size() == 1) {
+      if (cmd == 0xFE) { reset(); resets++; }
+      else if (cmd == 0xFC) syncing_ = true;
+      else if (cmd == 0x00 || cmd == 0xFF) { if (syncing_) start(); syncing_ = false; }
+      else if (cmd == 0x01) {
+        int32_t v = result_;
+        out_ = {static_cast<uint8_t>((v >> 16) & 0xFF), static_cast<uint8_t>((v >> 8) & 0xFF), static_cast<uint8_t>(v & 0xFF)};
+      }
+    } else if ((cmd & 0xF0) == 0x50 && frame_.size() == 3) {
+      uint8_t r = cmd & 0x0F;
+      if (r == 0) reg[0] = static_cast<uint8_t>(0x30 | (frame_[2] & 0x0E));
+      else if (r < 4) reg[r] = frame_[2];
+      if ((r == 2 || r == 3) && (reg[0] & 0x04)) { selfCals++; readyAt_ = clock_.now_us + 4 * period(); }
+    } else if ((cmd & 0xF0) == 0x10 && frame_.size() == 2) {
+      uint8_t r = cmd & 0x0F;
+      uint8_t v = r == 0 ? static_cast<uint8_t>((reg[0] & 0xFE) | (dataReady() ? 0 : 1)) : r < 4 ? reg[r] : 0;
+      out_ = {v};
+    }
+    return 0;
+  }
+  bool dataReady() override { return !absent && !stuck && clock_.now_us >= readyAt_; }
+  void delayMicros(uint32_t us) override { clock_.now_us += us; }
+  uint64_t micros64() override { return clock_.now_us; }
+
+  double gain() const { int c = reg[2] & 7; return c == 7 ? 64 : static_cast<double>(1 << c); }
+
+ private:
+  uint64_t period() const {
+    static const struct { uint8_t code; double sps; } kRates[] = {
+      {0xF0, 30000}, {0xE0, 15000}, {0xD0, 7500}, {0xC0, 3750}, {0xB0, 2000}, {0xA1, 1000}, {0x92, 500}, {0x82, 100},
+      {0x72, 60}, {0x63, 50}, {0x53, 30}, {0x43, 25}, {0x33, 15}, {0x23, 10}, {0x13, 5}, {0x03, 2.5}};
+    for (const auto& r : kRates) if (r.code == reg[3]) return static_cast<uint64_t>(1e6 / r.sps);
+    return 33;
+  }
+  void reset() { reg[0] = 0x31; reg[1] = 0x01; reg[2] = 0x20; reg[3] = 0xF0; readyAt_ = clock_.now_us + 600; syncing_ = false; }
+  void start() {
+    double t = clock_.now_us / 1e6;
+    int p = reg[1] >> 4, n = reg[1] & 0x0F;
+    auto at = [&](int i) { return i == 8 ? 0.0 : volts(i, t); };
+    double counts = std::round((at(p) - at(n)) / (2 * vref_ / gain()) * 8388608.0);
+    result_ = static_cast<int32_t>(counts > 8388607 ? 8388607 : counts < -8388608 ? -8388608 : counts);
+    readyAt_ = clock_.now_us + period() + 100;   // one conversion period plus a little, for the restarted filter
+    conversions++;
+  }
+  Clock& clock_;
+  double vref_;
+  bool selected_ = false;
+  bool syncing_ = false;
+  std::vector<uint8_t> frame_, out_;
+  int32_t result_ = 0;
+  uint64_t readyAt_ = 0;
+};
+
 class FakePlatform : public tt::Platform {
  public:
   explicit FakePlatform(Clock& clock) : clock_(clock) {}
@@ -101,6 +178,15 @@ inline tt::CoreConfig exampleConfig(const std::string& bootId = "b0000001") {
   c.channels = {{"force", "force", "AIN0", "Force signal (test)"}, {"displacement", "displacement", "AIN1", "Displacement signal (test)"}};
   c.fullScale_mV = 4096;
   c.dataRate_sps = 128;
+  return c;
+}
+
+// The same two example channels for a board with the ADS1256: 2 x 2.5 V reference = 5000 mV full scale, 500 per second.
+inline tt::CoreConfig exampleConfig1256(const std::string& bootId = "b0000001") {
+  tt::CoreConfig c = exampleConfig(bootId);
+  c.deviceType = "esp32-ads1256-host-test";
+  c.fullScale_mV = 5000;
+  c.dataRate_sps = 500;
   return c;
 }
 
